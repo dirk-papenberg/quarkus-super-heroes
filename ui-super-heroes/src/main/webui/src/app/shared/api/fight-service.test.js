@@ -1,4 +1,4 @@
-import {generateImage, getFights, getRandomFighters, getRandomLocation, narrateFight, startFight} from "./fight-service"
+import {generateImage, getFights, getRandomFighters, getRandomLocation, narrateFight, replayFight, startFight} from "./fight-service"
 import axios from "axios"
 
 jest.mock('axios')
@@ -197,6 +197,33 @@ describe("the fight service", () => {
     it("returns the data", async () => {
       const answer = await startFight(fightersData)
       expect(answer).toStrictEqual(fightData)
+    })
+  })
+
+  describe("replaying a fight", () => {
+    beforeEach(() => {
+      axios.post.mockResolvedValue(fightResponse)
+    })
+
+    afterEach(() => {
+      jest.resetAllMocks()
+    })
+
+    it("posts to the replay endpoint of the fight", async () => {
+      await replayFight("653bea9d188984908cd12429")
+      expect(axios.post).toHaveBeenCalledTimes(1)
+      expect(axios.post.mock.calls[0][0]).toMatch(/\/api\/fights\/653bea9d188984908cd12429\/replay$/)
+      expect(axios.post.mock.calls[0][2].headers).toEqual(expect.objectContaining({Accept: 'application/json'}))
+    })
+
+    it("returns the new fight", async () => {
+      const answer = await replayFight("653bea9d188984908cd12429")
+      expect(answer).toStrictEqual(fightData)
+    })
+
+    it("rejects a missing id", async () => {
+      await expect(replayFight(undefined)).rejects.toThrow(/id/)
+      expect(axios.post).not.toHaveBeenCalled()
     })
   })
 

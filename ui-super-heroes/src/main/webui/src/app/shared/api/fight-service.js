@@ -64,6 +64,30 @@ export async function startFight(body) {
 }
 
 /**
+ * Replays a recorded fight: performs a new fight with the same hero, villain and location
+ *
+ * @param id The id of the fight to replay
+ */
+export async function replayFight(id) {
+
+  if (id === null || id === undefined) {
+    throw new Error('Required parameter id was null or undefined when calling replayFight.')
+  }
+
+  const headers = {...defaultHeaders, 'Accept': 'application/json'}
+
+  const response = await axios.post(`${basePath}/api/fights/${encodeURIComponent(id)}/replay`,
+    null,
+    {
+      crossDomain: true,
+      headers,
+    }
+  )
+
+  return response.data
+}
+
+/**
  * Returns a random location
  */
 export async function getRandomLocation() {

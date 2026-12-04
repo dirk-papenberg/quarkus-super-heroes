@@ -1,22 +1,31 @@
 import {generateImage, getRandomFighters, getRandomLocation, narrateFight, startFight} from "../shared/api/fight-service"
-import {useEffect, useState} from "react"
+import {useEffect, useRef, useState} from "react"
 import {faComment} from "@fortawesome/free-solid-svg-icons"
 import {FontAwesomeIcon} from "@fortawesome/react-fontawesome"
 import {trackPromise} from "react-promise-tracker";
 import {flipCard} from "../shared/card-flip";
+import {splitFighters} from "../shared/fight-sides";
 
-function Fight({onFight}) {
+function Fight({onFight, replayedFight}) {
   const [fighters, setFighters] = useState()
   const [fightResult, setFightResult] = useState()
   const [narration, setNarration] = useState()
   const [location, setLocation] = useState()
   const [generatedImage, setGeneratedImage] = useState()
 
+  // Count requests for fighters and location, so that a response arriving after a newer request
+  // (or after a replayed fight was loaded) does not overwrite the arena
+  const fightersRequest = useRef(0)
+  const locationRequest = useRef(0)
+
   const newFighters = () => {
+    const request = ++fightersRequest.current
     trackPromise(
         getRandomFighters().then(answer => {
-          setFighters(answer)
-          clearPreviousFight()
+          if (request === fightersRequest.current) {
+            setFighters(answer)
+            clearPreviousFight()
+          }
         })
     )
   }
@@ -36,10 +45,13 @@ function Fight({onFight}) {
   }
 
   const newLocation = () => {
+    const request = ++locationRequest.current
     trackPromise(
         getRandomLocation().then(answer => {
-          setLocation(answer)
-          clearPreviousFight()
+          if (request === locationRequest.current) {
+            setLocation(answer)
+            clearPreviousFight()
+          }
         })
     )
   }
@@ -65,6 +77,19 @@ function Fight({onFight}) {
   // This initialises the component on its initial load with a call to get fighters
   useEffect(newFighters, [])
   useEffect(newLocation, [])
+
+  // Loads a replayed fight into the arena: its fighters, location and result
+  useEffect(() => {
+    if (replayedFight) {
+      fightersRequest.current++
+      locationRequest.current++
+      setFighters(splitFighters(replayedFight))
+      setLocation(replayedFight.location)
+      setFightResult(replayedFight)
+      setNarration(undefined)
+      setGeneratedImage(undefined)
+    }
+  }, [replayedFight])
 
   const winner = fightResult?.winnerName
   const heroWinnerCss = (winner === fighters?.hero?.name) ? 'hero-winner-card' : 'off'

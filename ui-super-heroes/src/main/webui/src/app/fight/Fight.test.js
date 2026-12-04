@@ -196,6 +196,118 @@ describe("the fight visualisation", () => {
       expect(generateImage).toHaveBeenLastCalledWith(narration, fight.winnerPicture, fight.loserPicture)
     })
 
+    describe("with a replayed fight", () => {
+      const replayedFight = {
+        fightDate: "2023-10-25T10:00:00.000000Z",
+        id: 300,
+        winnerName: "Replay villain",
+        winnerLevel: 7,
+        winnerPicture: "https://dummyimage.com/240x320/b22222/ffffff&text=Replay+Villain",
+        winnerPowers: "Replaying",
+        winnerTeam: "villains",
+        loserName: "Replay hero",
+        loserLevel: 5,
+        loserPicture: "https://dummyimage.com/240x320/1e8fff/ffffff&text=Replay+Hero",
+        loserPowers: "Being replayed",
+        loserTeam: "heroes",
+        location: {
+          name: "Metropolis",
+          picture: "https://dummyimage.com/240x320/b22222/ffffff&text=Metropolis",
+          description: "This is Metropolis"
+        }
+      }
+
+      it("shows the replayed hero, villain, location and winner", async () => {
+        const {rerender} = render(<Fight onFight={onFight}/>)
+        await act(async () => {})
+
+        await act(async () => {
+          rerender(<Fight onFight={onFight} replayedFight={replayedFight}/>)
+        })
+
+        expect(screen.getByRole("heading", {name: /Replay hero/})).toHaveClass("hero-name")
+        expect(screen.getByRole("heading", {name: /Replay villain/})).toHaveClass("villain-name")
+        expect(screen.getByTestId("hero-details-table")).toHaveTextContent("Being replayed")
+        expect(screen.queryByTestId("location-name").innerHTML).toEqual("Metropolis: ")
+        expect(screen.getByText(/Winner is/i)).toHaveTextContent("Winner is Replay villain!")
+        expect(screen.getByText(/NARRATE THE FIGHT/i)).toBeInTheDocument()
+        expect(screen.queryByText(/GENERATE NARRATION IMAGE/i)).not.toBeInTheDocument()
+        expect(screen.queryByText(fighters.hero.name)).not.toBeInTheDocument()
+      })
+
+      it("clears a previous narration", async () => {
+        const {rerender} = render(<Fight onFight={onFight}/>)
+        await act(async () => {})
+
+        await act(async () => {
+          fireEvent.click(screen.getByText(/FIGHT !/i))
+        })
+        await act(async () => {
+          fireEvent.click(screen.getByText(/Narrate/i))
+        })
+        expect(screen.getByText(narration)).toBeInTheDocument()
+
+        await act(async () => {
+          rerender(<Fight onFight={onFight} replayedFight={replayedFight}/>)
+        })
+
+        expect(screen.queryByText(narration)).not.toBeInTheDocument()
+        expect(screen.getByText(/Winner is/i)).toHaveTextContent("Winner is Replay villain!")
+      })
+
+      it("narrates the replayed fight", async () => {
+        render(<Fight onFight={onFight} replayedFight={replayedFight}/>)
+        await act(async () => {})
+
+        await act(async () => {
+          fireEvent.click(screen.getByText(/Narrate/i))
+        })
+
+        expect(narrateFight).toHaveBeenLastCalledWith(replayedFight)
+      })
+
+      it("performs a regular fight with new fighters and location after a replay", async () => {
+        const {rerender} = render(<Fight onFight={onFight}/>)
+        await act(async () => {})
+
+        await act(async () => {
+          rerender(<Fight onFight={onFight} replayedFight={replayedFight}/>)
+        })
+
+        await act(async () => {
+          fireEvent.click(screen.getByText(/NEW FIGHTERS/i))
+        })
+        await act(async () => {
+          fireEvent.click(screen.getByText(/NEW LOCATION/i))
+        })
+
+        expect(screen.queryByText(/Winner is/i)).not.toBeInTheDocument()
+        expect(screen.getByText(fighters.hero.name)).toBeInTheDocument()
+
+        await act(async () => {
+          fireEvent.click(screen.getByText(/FIGHT !/i))
+        })
+
+        expect(startFight).toHaveBeenLastCalledWith({...fighters, location})
+        expect(screen.getByText(/Winner is/i)).toHaveTextContent("Winner is Fake villain!")
+      })
+
+      it("performs a fight with the replayed fighters when FIGHT is clicked directly", async () => {
+        render(<Fight onFight={onFight} replayedFight={replayedFight}/>)
+        await act(async () => {})
+
+        await act(async () => {
+          fireEvent.click(screen.getByText(/FIGHT !/i))
+        })
+
+        expect(startFight).toHaveBeenLastCalledWith({
+          hero: {name: "Replay hero", level: 5, picture: replayedFight.loserPicture, powers: "Being replayed"},
+          villain: {name: "Replay villain", level: 7, picture: replayedFight.winnerPicture, powers: "Replaying"},
+          location: replayedFight.location
+        })
+      })
+    })
+
      it("triggers the onFight callback", async () => {
       await act(async () => {
         render(<Fight onFight={onFight}/>)

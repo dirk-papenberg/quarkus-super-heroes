@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Random;
 
 import jakarta.enterprise.context.ApplicationScoped;
@@ -272,6 +274,63 @@ public class FightService {
     Log.debugf("Performing a fight with fighters: %s", fightRequest);
     return determineWinner(fightRequest)
       .chain(this::persistFight);
+  }
+
+  /**
+   * Replays a stored fight: performs a new fight between the hero, villain and location as stored in the fight with the given id.
+   * @param id The id of the stored fight
+   * @return A {@link Uni} with the new fight, or an empty {@link Optional} if the id is malformed or no such fight exists.
+   * Fails with {@link UnreplayableFightException} if the stored fight's teams do not identify one hero and one villain.
+   */
+  @WithSpan("FightService.replayFight")
+  public Uni<Optional<Fight>> replayFight(@SpanAttribute("arg.id") String id) {
+    Log.debugf("Replaying fight with id = %s", id);
+
+    if (!ObjectId.isValid(id)) {
+      Log.debugf("Invalid fight id %s, nothing to replay", id);
+      return Uni.createFrom().item(Optional.empty());
+    }
+
+    return findFightById(id)
+      .onItem().ifNotNull().transformToUni(fight ->
+        performFight(toFightRequest(fight, this.fightConfig.hero().teamName(), this.fightConfig.villain().teamName()))
+          .map(Optional::of)
+      )
+      .onItem().ifNull().continueWith(() -> {
+        Log.debugf("No fight found with id %s, nothing to replay", id);
+        return Optional.empty();
+      });
+  }
+
+  /**
+   * Rebuilds the {@link FightRequest} of a stored fight from the fighter and location data stored in it.
+   * @param fight The stored fight
+   * @param heroTeamName The configured hero team name
+   * @param villainTeamName The configured villain team name
+   * @return The request with the stored hero, villain and location
+   * @throws UnreplayableFightException If the winner and loser teams do not identify one hero and one villain
+   */
+  static FightRequest toFightRequest(Fight fight, String heroTeamName, String villainTeamName) {
+    if (Objects.equals(fight.winnerTeam, heroTeamName) && Objects.equals(fight.loserTeam, villainTeamName)) {
+      return new FightRequest(
+        new Hero(fight.winnerName, fight.winnerLevel, fight.winnerPicture, fight.winnerPowers),
+        new Villain(fight.loserName, fight.loserLevel, fight.loserPicture, fight.loserPowers),
+        fight.location
+      );
+    }
+
+    if (Objects.equals(fight.winnerTeam, villainTeamName) && Objects.equals(fight.loserTeam, heroTeamName)) {
+      return new FightRequest(
+        new Hero(fight.loserName, fight.loserLevel, fight.loserPicture, fight.loserPowers),
+        new Villain(fight.winnerName, fight.winnerLevel, fight.winnerPicture, fight.winnerPowers),
+        fight.location
+      );
+    }
+
+    throw new UnreplayableFightException(
+      "Fight %s cannot be replayed: teams '%s' and '%s' do not match the configured teams '%s' and '%s'"
+        .formatted(fight.id, fight.winnerTeam, fight.loserTeam, heroTeamName, villainTeamName)
+    );
   }
 
   @CircuitBreaker(requestVolumeThreshold = 8, failureRatio = 0.5, delay = 2, delayUnit = ChronoUnit.SECONDS)

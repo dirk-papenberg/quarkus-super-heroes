@@ -5,7 +5,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import jakarta.enterprise.inject.Any;
 import jakarta.inject.Inject;
@@ -1028,6 +1030,173 @@ class FightServiceTests extends FightServiceTestsBase {
     verify(this.fightService).helloNarration();
     verify(this.fightService).fallbackHelloNarration();
     verifyNoMoreInteractions(this.narrationClient);
+  }
+
+  @Test
+  void replayFightOriginallyWonByVillainHeroWinsReplay() {
+    var original = createFightVillainWon();
+    original.fightDate = Instant.parse("2020-01-01T00:00:00Z");
+    var originalSnapshot = createFightVillainWon();
+    originalSnapshot.fightDate = original.fightDate;
+
+    PanacheMock.mock(Fight.class);
+    when(Fight.findById(DEFAULT_FIGHT_ID))
+      .thenReturn(Uni.createFrom().item(original));
+    PanacheMock.doReturn(Uni.createFrom().voidItem())
+      .when(Fight.class)
+      .persist(any(), any());
+
+    doReturn(true)
+      .when(this.fightService)
+      .shouldHeroWin(any(FightRequest.class));
+
+    var replayed = this.fightService.replayFight(DEFAULT_FIGHT_ID.toString())
+      .subscribe().withSubscriber(UniAssertSubscriber.create())
+      .assertSubscribed()
+      .awaitItem(Duration.ofSeconds(5))
+      .getItem();
+
+    assertThat(replayed)
+      .isPresent()
+      .get()
+      .satisfies(fight -> {
+        assertThat(fight).isNotSameAs(original);
+        assertThat(fight.id).isNotEqualTo(DEFAULT_FIGHT_ID);
+        assertThat(fight.fightDate).isAfter(original.fightDate);
+        assertThat(fight.location).isEqualTo(createDefaultFightLocation());
+      })
+      .extracting(
+        f -> f.winnerName, f -> f.winnerLevel, f -> f.winnerPicture, f -> f.winnerPowers, f -> f.winnerTeam,
+        f -> f.loserName, f -> f.loserLevel, f -> f.loserPicture, f -> f.loserPowers, f -> f.loserTeam
+      )
+      .containsExactly(
+        DEFAULT_HERO_NAME, DEFAULT_HERO_LEVEL, DEFAULT_HERO_PICTURE, DEFAULT_HERO_POWERS, HEROES_TEAM_NAME,
+        DEFAULT_VILLAIN_NAME, DEFAULT_VILLAIN_LEVEL, DEFAULT_VILLAIN_PICTURE, DEFAULT_VILLAIN_POWERS, VILLAINS_TEAM_NAME
+      );
+
+    // The original fight is unchanged
+    assertThat(original)
+      .usingRecursiveComparison()
+      .isEqualTo(originalSnapshot);
+
+    var emittedMessages = this.emitterConnector.sink(FIGHTS_CHANNEL_NAME).received();
+
+    assertThat(emittedMessages)
+      .isNotNull()
+      .singleElement()
+      .extracting(Message::getPayload)
+      .usingRecursiveComparison()
+      .isEqualTo(this.fightMapper.toSchema(replayed.get()));
+
+    verify(this.fightService).performFight(createDefaultFightRequest());
+    verify(this.fightService).heroWonFight(createDefaultFightRequest());
+    verify(this.fightService, never()).villainWonFight(any(FightRequest.class));
+    PanacheMock.verify(Fight.class).findById(eq(DEFAULT_FIGHT_ID));
+    PanacheMock.verify(Fight.class).persist(argThat(fightMatcher(replayed.get())), any());
+    PanacheMock.verifyNoMoreInteractions(Fight.class);
+
+    // The stored snapshot is used: the other services are not called
+    verifyNoInteractions(this.heroClient, this.villainClient, this.locationClient, this.narrationClient);
+  }
+
+  @Test
+  void replayFightOriginallyWonByHeroVillainWinsReplay() {
+    var original = createFightHeroWon();
+
+    PanacheMock.mock(Fight.class);
+    when(Fight.findById(DEFAULT_FIGHT_ID))
+      .thenReturn(Uni.createFrom().item(original));
+    PanacheMock.doReturn(Uni.createFrom().voidItem())
+      .when(Fight.class)
+      .persist(any(), any());
+
+    doReturn(false)
+      .when(this.fightService)
+      .shouldHeroWin(any(FightRequest.class));
+
+    doReturn(true)
+      .when(this.fightService)
+      .shouldVillainWin(any(FightRequest.class));
+
+    var replayed = this.fightService.replayFight(DEFAULT_FIGHT_ID.toString())
+      .subscribe().withSubscriber(UniAssertSubscriber.create())
+      .assertSubscribed()
+      .awaitItem(Duration.ofSeconds(5))
+      .getItem();
+
+    assertThat(replayed)
+      .isPresent()
+      .get()
+      .extracting(f -> f.winnerName, f -> f.winnerTeam, f -> f.loserName, f -> f.loserTeam)
+      .containsExactly(DEFAULT_VILLAIN_NAME, VILLAINS_TEAM_NAME, DEFAULT_HERO_NAME, HEROES_TEAM_NAME);
+
+    assertThat(this.emitterConnector.sink(FIGHTS_CHANNEL_NAME).received())
+      .singleElement();
+
+    verify(this.fightService).performFight(createDefaultFightRequest());
+    verify(this.fightService).villainWonFight(createDefaultFightRequest());
+    verifyNoInteractions(this.heroClient, this.villainClient, this.locationClient, this.narrationClient);
+  }
+
+  @Test
+  void replayFightNotFound() {
+    PanacheMock.mock(Fight.class);
+    when(Fight.findById(DEFAULT_FIGHT_ID))
+      .thenReturn(Uni.createFrom().nullItem());
+
+    var replayed = this.fightService.replayFight(DEFAULT_FIGHT_ID.toString())
+      .subscribe().withSubscriber(UniAssertSubscriber.create())
+      .assertSubscribed()
+      .awaitItem(Duration.ofSeconds(5))
+      .getItem();
+
+    assertThat(replayed).isEmpty();
+    assertThat(this.emitterConnector.sink(FIGHTS_CHANNEL_NAME).received()).isEmpty();
+
+    verify(this.fightService, never()).performFight(any(FightRequest.class));
+    PanacheMock.verify(Fight.class).findById(eq(DEFAULT_FIGHT_ID));
+    PanacheMock.verifyNoMoreInteractions(Fight.class);
+  }
+
+  @Test
+  void replayFightInvalidId() {
+    PanacheMock.mock(Fight.class);
+
+    var replayed = this.fightService.replayFight("not-an-id")
+      .subscribe().withSubscriber(UniAssertSubscriber.create())
+      .assertSubscribed()
+      .awaitItem(Duration.ofSeconds(5))
+      .getItem();
+
+    assertThat(replayed).isEqualTo(Optional.empty());
+    assertThat(this.emitterConnector.sink(FIGHTS_CHANNEL_NAME).received()).isEmpty();
+
+    verify(this.fightService, never()).findFightById(any());
+    verify(this.fightService, never()).performFight(any(FightRequest.class));
+    PanacheMock.verifyNoInteractions(Fight.class);
+  }
+
+  @Test
+  void replayFightUnrecognizableTeams() {
+    var original = createFightHeroWon();
+    original.winnerTeam = "Old heroes";
+    original.loserTeam = "Old villains";
+
+    PanacheMock.mock(Fight.class);
+    when(Fight.findById(DEFAULT_FIGHT_ID))
+      .thenReturn(Uni.createFrom().item(original));
+
+    this.fightService.replayFight(DEFAULT_FIGHT_ID.toString())
+      .subscribe().withSubscriber(UniAssertSubscriber.create())
+      .assertSubscribed()
+      .awaitFailure(Duration.ofSeconds(5))
+      .assertFailedWith(UnreplayableFightException.class);
+
+    assertThat(this.emitterConnector.sink(FIGHTS_CHANNEL_NAME).received()).isEmpty();
+
+    verify(this.fightService, never()).performFight(any(FightRequest.class));
+    PanacheMock.verify(Fight.class).findById(eq(DEFAULT_FIGHT_ID));
+    PanacheMock.verifyNoMoreInteractions(Fight.class);
   }
 
   private Fighters createFallbackFighters() {
