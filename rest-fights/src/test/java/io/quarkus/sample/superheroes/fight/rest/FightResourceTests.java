@@ -11,6 +11,7 @@ import static org.mockito.Mockito.*;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.bson.types.ObjectId;
@@ -31,6 +32,7 @@ import io.quarkus.sample.superheroes.fight.client.FightToNarrate.FightToNarrateL
 import io.quarkus.sample.superheroes.fight.client.Hero;
 import io.quarkus.sample.superheroes.fight.client.Villain;
 import io.quarkus.sample.superheroes.fight.service.FightService;
+import io.quarkus.sample.superheroes.fight.service.UnreplayableFightException;
 
 import io.restassured.RestAssured;
 import io.smallrye.mutiny.Uni;
@@ -447,6 +449,80 @@ public class FightResourceTests {
 		verify(this.fightService).findFightById(eq(DEFAULT_FIGHT_ID));
 		verifyNoMoreInteractions(this.fightService);
 	}
+
+  @Test
+  void shouldReplayFight() {
+    var replayedFight = createFightHeroWon();
+    replayedFight.id = new ObjectId();
+
+    when(this.fightService.replayFight(eq(DEFAULT_FIGHT_ID)))
+      .thenReturn(Uni.createFrom().item(Optional.of(replayedFight)));
+
+    var fight = given()
+      .when()
+        .accept(JSON)
+        .post("/api/fights/{id}/replay", DEFAULT_FIGHT_ID)
+      .then()
+        .statusCode(OK.getStatusCode())
+        .contentType(JSON)
+        .extract().as(Fight.class);
+
+    assertThat(fight)
+      .isNotNull()
+      .usingRecursiveComparison()
+      .isEqualTo(replayedFight);
+
+    verify(this.fightService).replayFight(eq(DEFAULT_FIGHT_ID));
+    verifyNoMoreInteractions(this.fightService);
+  }
+
+  @Test
+  void shouldNotReplayFightNotFound() {
+    when(this.fightService.replayFight(eq(DEFAULT_FIGHT_ID)))
+      .thenReturn(Uni.createFrom().item(Optional.empty()));
+
+    given()
+      .when()
+        .accept(JSON)
+        .post("/api/fights/{id}/replay", DEFAULT_FIGHT_ID)
+      .then()
+        .statusCode(NOT_FOUND.getStatusCode());
+
+    verify(this.fightService).replayFight(eq(DEFAULT_FIGHT_ID));
+    verifyNoMoreInteractions(this.fightService);
+  }
+
+  @Test
+  void shouldNotReplayFightMalformedId() {
+    when(this.fightService.replayFight(eq("not-an-id")))
+      .thenReturn(Uni.createFrom().item(Optional.empty()));
+
+    given()
+      .when()
+        .accept(JSON)
+        .post("/api/fights/{id}/replay", "not-an-id")
+      .then()
+        .statusCode(NOT_FOUND.getStatusCode());
+
+    verify(this.fightService).replayFight(eq("not-an-id"));
+    verifyNoMoreInteractions(this.fightService);
+  }
+
+  @Test
+  void shouldNotReplayFightUnrecognizableTeams() {
+    when(this.fightService.replayFight(eq(DEFAULT_FIGHT_ID)))
+      .thenReturn(Uni.createFrom().failure(new UnreplayableFightException("teams do not match")));
+
+    given()
+      .when()
+        .accept(JSON)
+        .post("/api/fights/{id}/replay", DEFAULT_FIGHT_ID)
+      .then()
+        .statusCode(CONFLICT.getStatusCode());
+
+    verify(this.fightService).replayFight(eq(DEFAULT_FIGHT_ID));
+    verifyNoMoreInteractions(this.fightService);
+  }
 
 	@Test
 	public void shouldNotPerformFightNullFighters() {

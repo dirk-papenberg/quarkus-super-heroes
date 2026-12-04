@@ -271,9 +271,7 @@
       },
       "response": {
         "body": {
-          "content": [
-
-          ],
+          "content": [],
           "contentType": "application/json",
           "encoded": false
         },
@@ -600,6 +598,119 @@
               ]
             },
             "$.winnerName": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.location.name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.location.description": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "A request to replay a fight",
+      "key": "5b1a7c3e",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "A fight exists"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/api/fights/653bea9d188984908cd12429/replay"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "id": "653bea9d188984908cd12430",
+            "fightDate": "2075-10-28T10:12:03.123Z",
+            "winnerName": "Super Baguette",
+            "winnerTeam": "heroes",
+            "loserName": "Super Chocolatine",
+            "loserTeam": "villains",
+            "location": {
+              "name": "Gotham City",
+              "description": "An American city rife with corruption and crime, the home of its iconic protector Batman."
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.fightDate": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.winnerName": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.winnerTeam": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.loserName": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.loserTeam": {
               "combine": "AND",
               "matchers": [
                 {

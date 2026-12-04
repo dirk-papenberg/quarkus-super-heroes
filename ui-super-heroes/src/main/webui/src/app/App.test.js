@@ -3,7 +3,7 @@ import {fireEvent, render, screen} from "@testing-library/react";
 import App from "./App";
 import "@testing-library/jest-dom";
 import {act} from "react";
-import {getFights, getRandomFighters, getRandomLocation, startFight} from "./shared/api/fight-service";
+import {getFights, getRandomFighters, getRandomLocation, replayFight, startFight} from "./shared/api/fight-service";
 
 jest.mock("./shared/api/fight-service")
 
@@ -152,5 +152,102 @@ describe("fight list pagination", () => {
     })
 
     expect(screen.getByRole("button", {name: /next page of fights/i})).toBeDisabled()
+  })
+})
+
+describe("replaying a fight from the history", () => {
+  const replayedFight = {
+    ...fight,
+    id: 500,
+    fightDate: "2023-10-25T10:00:00.000000Z",
+    winnerName: "Some hero",
+    winnerLevel: 1,
+    winnerPicture: fight.loserPicture,
+    winnerPowers: fight.loserPowers,
+    winnerTeam: "heroes",
+    loserName: "Some villain",
+    loserLevel: 42,
+    loserPicture: fight.winnerPicture,
+    loserPowers: fight.winnerPowers,
+    loserTeam: "villains"
+  }
+
+  beforeEach(() => {
+    getRandomFighters.mockResolvedValue(fighters)
+    getRandomLocation.mockResolvedValue({...location, name: "Random place"})
+    startFight.mockResolvedValue(fight)
+    replayFight.mockReset()
+    getFights.mockReset()
+  })
+
+  afterAll(() => {
+    jest.resetAllMocks()
+  })
+
+  it("shows the replayed fight in the arena and reloads the first page of the history", async () => {
+    replayFight.mockResolvedValue(replayedFight)
+    getFights.mockResolvedValueOnce([fight]).mockResolvedValueOnce([replayedFight, fight])
+
+    await act(async () => {
+      render(<App/>)
+    })
+
+    expect(screen.getByText("Fake hero")).toBeInTheDocument()
+    const getFightCallCount = getFights.mock.calls.length
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", {name: "Replay fight 200"}))
+    })
+
+    expect(replayFight).toHaveBeenCalledWith(200)
+    expect(screen.queryByText("Fake hero")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", {name: /Some hero/})).toHaveClass("hero-name")
+    expect(screen.getByRole("heading", {name: /Some villain/})).toHaveClass("villain-name")
+    expect(screen.getByTestId("location-name").innerHTML).toEqual("Gotham City: ")
+    expect(screen.getByText(/Winner is/i)).toHaveTextContent("Winner is Some hero!")
+    expect(screen.getByText(/NARRATE THE FIGHT/i)).toBeInTheDocument()
+
+    expect(getFights).toHaveBeenCalledTimes(getFightCallCount + 1)
+    expect(getFights).toHaveBeenLastCalledWith({page: 0, size: 20})
+    expect(screen.getByRole("button", {name: "Replay fight 500"})).toBeInTheDocument()
+  })
+
+  it("goes back to the first page of the history after a replay from another page", async () => {
+    const page0 = Array.from({length: 20}, (_, i) => ({...fight, id: 300 + i}))
+    const page1 = [{...fight, id: 401}]
+    replayFight.mockResolvedValue(replayedFight)
+    getFights.mockResolvedValueOnce(page0).mockResolvedValueOnce(page1).mockResolvedValueOnce([replayedFight, ...page0.slice(0, 19)])
+
+    await act(async () => {
+      render(<App/>)
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", {name: /next page of fights/i}))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", {name: "Replay fight 401"}))
+    })
+
+    expect(replayFight).toHaveBeenCalledWith(401)
+    expect(getFights).toHaveBeenLastCalledWith({page: 0, size: 20})
+    expect(screen.getByText("Page 1")).toBeInTheDocument()
+  })
+
+  it("keeps the arena unchanged when the replay fails", async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => null)
+    replayFight.mockRejectedValue(new Error("Request failed with status code 404"))
+    getFights.mockResolvedValue([fight])
+
+    await act(async () => {
+      render(<App/>)
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", {name: "Replay fight 200"}))
+    })
+
+    expect(screen.getByText("Fake hero")).toBeInTheDocument()
+    expect(screen.queryByText(/Winner is/i)).not.toBeInTheDocument()
+    expect(console.error).toHaveBeenCalled()
+    console.error.mockRestore()
   })
 })

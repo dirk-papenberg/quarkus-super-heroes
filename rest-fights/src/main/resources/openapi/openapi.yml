@@ -378,6 +378,53 @@ paths:
                       picture: https://raw.githubusercontent.com/quarkusio/quarkus-super-heroes/characterdata/images/locations/gotham_city.jpg
         "404":
           description: The fight is not found for a given identifier
+  /api/fights/{id}/replay:
+    post:
+      tags:
+      - fights
+      summary: Replays a recorded fight
+      description: >
+        Performs a new fight between the hero, villain and location stored in the fight with the given identifier.
+        The fighters' stats and the location are taken from the stored fight; the winner is determined anew.
+        The new fight is stored and published like any other fight and is not linked to the original fight.
+      operationId: replayFight
+      x-return-type: jakarta.ws.rs.core.Response
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The new fight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fight'
+              examples:
+                fight:
+                  value:
+                    id: 653bea9d188984908cd12430
+                    fightDate: 2075-10-28T10:12:03.123Z
+                    winnerName: Darth Vader
+                    winnerLevel: 3
+                    winnerPowers: "Uses light sabre, dark side of the force"
+                    winnerPicture: https://raw.githubusercontent.com/quarkusio/quarkus-super-heroes/characterdata/images/anakin-skywalker--8429855148488965479.jpg
+                    winnerTeam: Villains
+                    loserName: Luke Skywalker
+                    loserLevel: 10
+                    loserPowers: "Uses light sabre, The force"
+                    loserPicture: https://raw.githubusercontent.com/quarkusio/quarkus-super-heroes/characterdata/images/luke-skywalker-2563509063968639219.jpg
+                    loserTeam: Heroes
+                    location:
+                      name: Gotham City
+                      description: "An American city rife with corruption and crime, the home of its iconic protector Batman."
+                      picture: https://raw.githubusercontent.com/quarkusio/quarkus-super-heroes/characterdata/images/locations/gotham_city.jpg
+        "404":
+          description: No fight is found for the given identifier (or the identifier is malformed)
+        "409":
+          description: The stored fight's teams do not identify one hero and one villain under the configured team names
 components:
   schemas:
     Fight:

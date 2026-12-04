@@ -1420,6 +1420,102 @@ class FightResourceIT {
 
 	@Test
 	@Order(DEFAULT_ORDER)
+	void replayFightNotFound() {
+		var numberOfFights = get("/api/fights")
+			.then()
+				.statusCode(OK.getStatusCode())
+				.extract().body().jsonPath().getList(".").size();
+
+		given()
+			.when()
+				.accept(JSON)
+				.post("/api/fights/{id}/replay", new ObjectId().toString())
+			.then()
+				.statusCode(NOT_FOUND.getStatusCode());
+
+		given()
+			.when()
+				.accept(JSON)
+				.post("/api/fights/{id}/replay", "not-an-id")
+			.then()
+				.statusCode(NOT_FOUND.getStatusCode());
+
+		get("/api/fights")
+			.then()
+				.statusCode(OK.getStatusCode())
+				.body("size()", is(numberOfFights));
+	}
+
+	@Test
+	@Order(DEFAULT_ORDER + 4)
+	void replayFight() {
+		var originalFight = given()
+			.when()
+				.contentType(JSON)
+				.accept(JSON)
+				.body(new FightRequest(DEFAULT_HERO, DEFAULT_VILLAIN, DEFAULT_LOCATION))
+				.post("/api/fights")
+			.then()
+				.statusCode(OK.getStatusCode())
+				.extract().as(Fight.class);
+
+		var originalId = originalFight.id.toString();
+		var storedOriginal = get("/api/fights/{id}", originalId)
+			.then()
+				.statusCode(OK.getStatusCode())
+				.extract().body().asString();
+
+		var replayedFight = given()
+			.when()
+				.accept(JSON)
+				.post("/api/fights/{id}/replay", originalId)
+			.then()
+				.statusCode(OK.getStatusCode())
+				.contentType(JSON)
+				.extract().as(Fight.class);
+
+		assertThat(replayedFight).isNotNull();
+		assertThat(replayedFight.id).isNotNull().isNotEqualTo(originalFight.id);
+		assertThat(replayedFight.fightDate).isAfter(originalFight.fightDate);
+		assertThat(replayedFight.location).isEqualTo(DEFAULT_LOCATION);
+		assertThat(List.of(replayedFight.winnerName, replayedFight.loserName))
+			.containsExactlyInAnyOrder(DEFAULT_HERO_NAME, DEFAULT_VILLAIN_NAME);
+
+		if (DEFAULT_HERO_NAME.equals(replayedFight.winnerName)) {
+			assertThat(replayedFight)
+				.extracting(f -> f.winnerLevel, f -> f.winnerTeam, f -> f.loserLevel, f -> f.loserTeam)
+				.containsExactly(DEFAULT_HERO_LEVEL, HEROES_TEAM_NAME, DEFAULT_VILLAIN_LEVEL, VILLAINS_TEAM_NAME);
+		}
+		else {
+			assertThat(replayedFight)
+				.extracting(f -> f.winnerLevel, f -> f.winnerTeam, f -> f.loserLevel, f -> f.loserTeam)
+				.containsExactly(DEFAULT_VILLAIN_LEVEL, VILLAINS_TEAM_NAME, DEFAULT_HERO_LEVEL, HEROES_TEAM_NAME);
+		}
+
+		// The replay is the newest fight
+		var firstPage = given()
+			.queryParam("page", 0)
+			.when().get("/api/fights")
+			.then()
+				.statusCode(OK.getStatusCode())
+				.extract().body()
+				.jsonPath().getList(".", Fight.class);
+
+		assertThat(firstPage)
+			.isNotEmpty()
+			.first()
+			.extracting(f -> f.id)
+			.isEqualTo(replayedFight.id);
+
+		// The original fight is unchanged
+		get("/api/fights/{id}", originalId)
+			.then()
+				.statusCode(OK.getStatusCode())
+				.body(is(storedOriginal));
+	}
+
+	@Test
+	@Order(DEFAULT_ORDER)
 	void getFights_paginationBeyondAvailable_returnsEmptyListAndOk() {
 		given()
 			.queryParam("page", 10)

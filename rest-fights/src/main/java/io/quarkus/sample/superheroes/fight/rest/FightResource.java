@@ -18,6 +18,7 @@ import io.quarkus.sample.superheroes.fight.api.model.ImageGenerationRequest;
 import io.quarkus.sample.superheroes.fight.api.resources.FightsResource;
 import io.quarkus.sample.superheroes.fight.mapping.FightApiMapper;
 import io.quarkus.sample.superheroes.fight.service.FightService;
+import io.quarkus.sample.superheroes.fight.service.UnreplayableFightException;
 
 import io.smallrye.mutiny.Uni;
 
@@ -80,6 +81,25 @@ public class FightResource implements FightsResource {
   public Uni<Fight> performFight(FightRequest fightRequest) {
     return this.service.performFight(this.mapper.toDomain(fightRequest))
       .map(this.mapper::toApiModel);
+  }
+
+  @Override
+  public Uni<Response> replayFight(String id) {
+    return this.service.replayFight(id)
+      .map(replayed -> replayed
+        .map(f -> {
+          Log.debugf("Replayed fight %s as new fight: %s", id, f);
+          return Response.ok(this.mapper.toApiModel(f)).build();
+        })
+        .orElseGet(() -> {
+          Log.debugf("No fight found to replay with id %s", id);
+          return Response.status(Status.NOT_FOUND).build();
+        })
+      )
+      .onFailure(UnreplayableFightException.class).recoverWithItem(e -> {
+        Log.debugf("Fight %s cannot be replayed: %s", id, e.getMessage());
+        return Response.status(Status.CONFLICT).build();
+      });
   }
 
   @Override

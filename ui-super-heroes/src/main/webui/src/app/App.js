@@ -1,13 +1,15 @@
 import {FightList} from "./fight-list/FightList"
 import Fight from "./fight/Fight"
 import {useCallback, useEffect, useState} from "react"
-import {getFights} from "./shared/api/fight-service"
+import {getFights, replayFight} from "./shared/api/fight-service"
+import {trackPromise} from "react-promise-tracker"
 
 const PAGE_SIZE = 20
 
 function App() {
   const [fights, setFights] = useState([])
   const [page, setPage] = useState(0)
+  const [replayedFight, setReplayedFight] = useState()
 
   const loadFights = useCallback(async (nextPage) => {
     const data = await getFights({page: nextPage, size: PAGE_SIZE})
@@ -25,6 +27,17 @@ function App() {
     setPage(0)
   }, [page, loadFights])
 
+  const handleReplay = useCallback((fight) => {
+    return trackPromise(
+      replayFight(fight.id)
+        .then(result => {
+          setReplayedFight(result)
+          return refreshFights()
+        })
+        .catch(error => console.error(error))
+    )
+  }, [refreshFights])
+
   const canGoPrevious = page > 0
   const canGoNext = fights.length === PAGE_SIZE
 
@@ -33,13 +46,13 @@ function App() {
       <h1>
         Welcome to Super Heroes Fight!
       </h1>
-      <Fight onFight={refreshFights}/>
+      <Fight onFight={refreshFights} replayedFight={replayedFight}/>
       <section className="fight-list-section" aria-label="Fight history">
         <h2 className="fight-list-heading">Recent fights</h2>
         <p className="fight-list-subtitle">
           Newest first, {PAGE_SIZE} per page. Use Previous / Next to browse older fights.
         </p>
-        <FightList fights={fights}/>
+        <FightList fights={fights} onReplay={handleReplay}/>
         <nav className="fight-pagination" aria-label="Fight list pagination">
           <button
             type="button"

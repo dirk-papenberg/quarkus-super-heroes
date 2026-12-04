@@ -30,6 +30,9 @@ The following table lists the available REST endpoints. The OpenAPI document for
 | `/api/fights/randomlocation`  | `GET`       | `200`           | `FightLocation`    | Finds a random fight location                                                  |
 | `/api/fights/\{id}`            | `GET`       | `200`           | `Fight`            | Fight with id == `\{id}`                                                        |
 | `/api/fights/\{id}`            | `GET`       | `404`           |                    | No Fight with id == `\{id}` found                                               |
+| `/api/fights/\{id}/replay`     | `POST`      | `200`           | `Fight`            | Replays the fight with id == `\{id}`: a new fight between the same hero, villain and location, with a newly determined winner. Uses the fighter stats and location stored in the original fight (the Heroes, Villains and Locations services are not called). The new fight is stored and published like any other fight and is not linked to the original. |
+| `/api/fights/\{id}/replay`     | `POST`      | `404`           |                    | No Fight with id == `\{id}` found (or `\{id}` is malformed); no fight is created |
+| `/api/fights/\{id}/replay`     | `POST`      | `409`           |                    | The stored fight's winner/loser teams do not match the configured hero and villain team names; no fight is created |
 | `/api/fights/narrate`         | `POST`      | `200`           | `String`           | Performs a narration of the given `FightToNarrate`                              |
 | `/api/fights/narrate`         | `POST`      | `400`           | `String`           | Invalid `FightToNarrate` passed in request body (or no request body found)     |
 | `/api/fights/narrate/image`   | `POST`      | `200`           | `FightImage`       | Generate an image and caption using DALL-E for a narration                      |

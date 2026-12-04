@@ -4,11 +4,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import io.quarkus.vertx.http.HttpServer;
 
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +41,8 @@ import io.smallrye.mutiny.Uni;
 //@EnabledIfSystemProperty(named = "pactbroker.auth.token", matches = ".+", disabledReason = "pactbroker.auth.token system property not set")
 public class ContractVerificationTests {
   private static final String NO_FIGHTS_FOUND_STATE = "No fights exist";
+  private static final String FIGHT_EXISTS_STATE = "A fight exists";
+  private static final String EXISTING_FIGHT_ID = "653bea9d188984908cd12429";
 
   @TestTemplate
   @ExtendWith(PactVerificationInvocationContextProvider.class)
@@ -51,11 +56,7 @@ public class ContractVerificationTests {
 
     // Have to do this here because the CDI context doesn't seem to be available
     // in the @State method below
-    var isNoFightsFoundState = Optional.ofNullable(context.getInteraction().getProviderStates())
-      .orElseGet(List::of)
-      .stream()
-      .filter(state -> NO_FIGHTS_FOUND_STATE.equals(state.getName()))
-      .count() > 0;
+    var isNoFightsFoundState = hasProviderState(context, NO_FIGHTS_FOUND_STATE);
 
     if (isNoFightsFoundState) {
       PanacheMock.mock(Fight.class);
@@ -69,6 +70,41 @@ public class ContractVerificationTests {
       when(pagedQuery.list()).thenReturn(Uni.createFrom().item(List.of()));
       when(Fight.findAll(any(Sort.class))).thenReturn(pagedQuery);
     }
+
+    if (hasProviderState(context, FIGHT_EXISTS_STATE)) {
+      Fight.persistOrUpdate(createExistingFight())
+        .await().atMost(Duration.ofSeconds(10));
+    }
+  }
+
+  private static boolean hasProviderState(PactVerificationContext context, String stateName) {
+    return Optional.ofNullable(context.getInteraction().getProviderStates())
+      .orElseGet(List::of)
+      .stream()
+      .anyMatch(state -> stateName.equals(state.getName()));
+  }
+
+  private static Fight createExistingFight() {
+    var fight = new Fight();
+    fight.id = new ObjectId(EXISTING_FIGHT_ID);
+    fight.fightDate = Instant.parse("2075-10-27T16:51:41.787Z");
+    fight.winnerName = "Super Baguette";
+    fight.winnerLevel = 42;
+    fight.winnerPowers = "eats baguette really quickly";
+    fight.winnerPicture = "https://somewhere.com/super_baguette.png";
+    fight.winnerTeam = "heroes";
+    fight.loserName = "Super Chocolatine";
+    fight.loserLevel = 15;
+    fight.loserPowers = "does not eat pain au chocolat";
+    fight.loserPicture = "https://somewhere.com/super_chocolatine.png";
+    fight.loserTeam = "villains";
+    fight.location = new FightLocation(
+      "Gotham City",
+      "An American city rife with corruption and crime, the home of its iconic protector Batman.",
+      "https://somewhere.com/gotham_city.png"
+    );
+
+    return fight;
   }
 
   @PactBrokerConsumerVersionSelectors
@@ -79,6 +115,11 @@ public class ContractVerificationTests {
 
   @State(NO_FIGHTS_FOUND_STATE)
   public void clearData() {
+    // Already handled in beforeEach
+  }
+
+  @State(FIGHT_EXISTS_STATE)
+  public void fightExists() {
     // Already handled in beforeEach
   }
 }
